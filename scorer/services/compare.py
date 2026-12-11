@@ -9,12 +9,13 @@ BMAT gives the found songs' titles but not their audio, so each one is looked up
   score, the cost is compared with a null baseline (the query reversed in time and with its pitch
   classes scrambled: same "sound", no harmonic progression).
 """
+from dataclasses import asdict
 from pathlib import Path
 
 import librosa
 import numpy as np
 
-from . import melody, scoring, youtube
+from . import melody, scoring, spectrogram, youtube
 
 CHROMA_SR = 22050
 CHROMA_HOP = 512
@@ -96,19 +97,59 @@ def query_features(query: dict) -> dict:
     return {"melody": (values[keep], times[keep]), "chroma": chroma(song, start, end)}
 
 
-def compare(query: dict, title: str, artist: str) -> dict:
-    """Find `title` by `artist` on YouTube and score its melody and harmony against the query."""
+def rating(mel: melody.MelodyMatch, notes: melody.NoteRating) -> dict:
+    """Hum score 0-100: half "is it the right melody" (contour similarity), half "is it in tune"
+    (share of sung note time within 50 cents of the song's note, in the singer's key)."""
+    return {"score": round((mel.score + notes.pitch_accuracy) / 2, 1),
+            "melody": mel.score, "pitch_accuracy": notes.pitch_accuracy,
+            "song_start": mel.song_start, "song_end": mel.song_end,
+            "notes": [asdict(n) for n in notes.notes]}
+
+
+SPECTROGRAM_MARGIN_S = 1.0  # song context shown before and after the matched passage
+
+
+def spectrograms(query: dict, song: Path, rating: dict) -> dict:
+    """Spectrogram of the query (whole recording, or the recognized passage of a video) and of
+    the song's separated vocals around the passage the query matched."""
+    if query["kind"] == "file":
+        hum = spectrogram.cqt_image(Path(query["path"]))
+    else:
+        hum = spectrogram.cqt_image(youtube.download_audio(query["video_id"]),
+                                    query["start"], query["end"])
+    vocals = song.with_suffix(".vocals.wav")  # written by Demucs for the melody contour
+    start = max(0.0, rating["song_start"] - SPECTROGRAM_MARGIN_S)
+    song_img = spectrogram.cqt_image(vocals if vocals.exists() else song,
+                                     start, rating["song_end"] + SPECTROGRAM_MARGIN_S)
+    song_img["vocals"] = vocals.exists()
+    return {"hum": hum, "song": song_img}
+
+
+def compare(query: dict, title: str, artist: str, with_spectrograms: bool = False) -> dict:
+    """Find `title` by `artist` on YouTube and score its melody and harmony against the query.
+
+    With `with_spectrograms` (the most similar song), also the two spectrograms to draw the
+    note feedback on.
+    """
     q = query_features(query)
     video = youtube.search(title, artist)
     song = youtube.download_audio(video["id"])
     out = {"video_id": video["id"], "video_title": video["title"], "melody": None, "harmony": None,
-           "errors": []}
+           "rating": None, "spectrograms": None, "errors": []}
     try:
-        out["melody"] = melody.match_melody(q["melody"], scoring._song_contour(song)).score
+        song_contour = scoring._song_contour(song)
+        mel = melody.match_melody(q["melody"], song_contour)
+        out["melody"] = mel.score
+        out["rating"] = rating(mel, melody.rate_notes(q["melody"], song_contour, mel.transposition))
     except ValueError as e:
         out["errors"].append(f"melody: {e}")
     try:
         out["harmony"] = harmony_similarity(q["chroma"], chroma(song))
     except ValueError as e:
         out["errors"].append(f"harmony: {e}")
+    if with_spectrograms and out["rating"]:
+        try:
+            out["spectrograms"] = spectrograms(query, song, out["rating"])
+        except Exception as e:  # a picture is optional: never lose the scores over it
+            out["errors"].append(f"spectrograms: {e}")
     return out

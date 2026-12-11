@@ -1,0 +1,14 @@
+Django==6.1.4
+torch==2.2.2
+torchaudio==2.2.2
+demucs==4.0.1
+numpy<2
+librosa
+scipy
+soundfile
+anthropic
+pytest
+pytest-django
+python-dotenv
+requests
+yt-dlp

@@ -51,6 +51,25 @@
   #map .dot:hover circle { fill: var(--violet); }
   #map .you { fill: var(--pink); font-size: 26px; }
   .mh b { color: var(--ink); }
+  .scores { display: flex; gap: 28px; flex-wrap: wrap; margin: 16px 0; align-items: flex-end; }
+  .big { font-size: 44px; font-weight: 700; line-height: 1; background: linear-gradient(90deg, var(--blue), var(--violet));
+         -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .big2 { font-size: 26px; font-weight: 700; line-height: 1; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 18px; }
+  .chip { font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+  .chip.ok { background: #e3f6ec; color: #13774a; }
+  .chip.off { background: #fff4d6; color: #8a6300; }
+  .chip.wrong { background: #ffe9ee; color: #c4173f; }
+  h3 { font-size: 15px; margin: 0 0 6px; }
+  .fix { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .fix th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px 6px 0; }
+  .fix td { padding: 8px 8px 8px 0; border-top: 1px solid var(--line); }
+  .table-wrap { overflow-x: auto; }
+  .spec-title { font-size: 13px; font-weight: 600; margin: 14px 0 4px; }
+  canvas.spec { display: block; width: 100%; height: 240px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 0; }
+  .sw { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  .sw.dash { background: repeating-linear-gradient(90deg, var(--ink) 0 4px, transparent 4px 7px); }
 </style>
 </head>
 <body>
@@ -96,6 +115,39 @@
     {% if result.job %}</div>
 
   <div class="card">
+    <h2>Your singing</h2>
+    <div class="small">Compared with song 1, the most similar: {{ result.songs.0.title }} · {{ result.songs.0.artist }}. <span id="rating-status">Analyzing… about a minute for a new song.</span></div>
+    <div id="rating-body" hidden>
+      <div class="scores">
+        <div><div class="big" id="r-score"></div><div class="small">Hum score</div></div>
+        <div><div class="big2" id="r-melody"></div><div class="small">Right melody</div></div>
+        <div><div class="big2" id="r-acc"></div><div class="small">In tune</div></div>
+      </div>
+      <div class="small" id="r-passage"></div>
+      <div class="chips" id="r-chips"></div>
+      <div id="specs" hidden>
+        <div class="spec-title">Your recording</div>
+        <canvas class="spec" id="spec-hum" role="img" aria-label="Spectrogram of your recording with your notes"></canvas>
+        <div class="spec-title" id="spec-song-title">Song 1</div>
+        <canvas class="spec" id="spec-song" role="img" aria-label="Spectrogram of the song's matched passage with its notes"></canvas>
+        <div class="legend small">
+          <span><i class="sw" style="background:#2ee78d"></i>in tune</span>
+          <span><i class="sw" style="background:#f9c433"></i>sharp / flat</span>
+          <span><i class="sw" style="background:#ff456d"></i>wrong note</span>
+          <span><i class="sw dash"></i>where the note should be · arrow = which way to move</span>
+        </div>
+        <p class="small">Spectrograms with a note axis (constant-Q): each row is half a semitone, brighter = louder. Your voice shows as a stack of bright lines, the lowest one is the note you sang, the ones above are its harmonics. The song's spectrogram is its vocals separated from the band, so its melody stands out. Numbers match the table below.</p>
+      </div>
+      <h3 id="r-fix-title"></h3>
+      <div class="table-wrap"><table class="fix" id="r-fix" hidden>
+        <thead><tr><th>#</th><th>Time</th><th>You sang</th><th>Should be</th><th>Off by</th><th>Fix</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="small">Hum score = average of <i>right melody</i> (how closely your melody follows the song's, any key or tempo) and <i>in tune</i> (share of your singing within 50 cents of the song's note). You can hum in any key: "should be" is the song's note moved to the key you chose. 100 cents = 1 semitone.</p>
+    </div>
+  </div>
+
+  <div class="card">
     <h2>Similarity map</h2>
     <div class="small">Your song is the star. Each found song sits at its melody (x) and harmony (y) similarity: the closer to the star, the more similar. <span id="map-status"></span></div>
     <div class="map-wrap"><svg id="map" viewBox="0 0 440 440" role="img" aria-label="Melody and harmony similarity map"></svg></div>
@@ -137,6 +189,165 @@
           + ` · map similarity ${Math.round(100 - dist)}`, g);
       }
 
+      // "Your singing" card: rating against song 1 and the notes to fix
+      const ratingStatus = document.getElementById("rating-status");
+      const $ = id => document.getElementById(id);
+      const add = (parent, tag, text, cls) => { const e = document.createElement(tag);
+        if (cls) e.className = cls; e.textContent = text; parent.appendChild(e); return e; };
+      const offBy = c => Math.abs(c) >= 150 ? `${(Math.abs(c) / 100).toFixed(1)} semitones ${c > 0 ? "too high" : "too low"}`
+                                            : `${Math.abs(c)} cents ${c > 0 ? "sharp" : "flat"}`;
+      const fixText = n => n.verdict === "wrong note" ? `sing ${n.target} instead of ${n.sung}`
+                         : n.verdict === "sharp" ? "a bit lower" : "a bit higher";
+      function showRating(r) {
+        if (!r) { ratingStatus.textContent = "Not available: too little melody to compare."; return; }
+        ratingStatus.textContent = "";
+        $("r-score").textContent = Math.round(r.score);
+        $("r-melody").textContent = `${Math.round(r.melody)}%`;
+        $("r-acc").textContent = `${Math.round(r.pitch_accuracy)}%`;
+        $("r-passage").textContent = `Your recording matched the song from ${r.song_start} s to ${r.song_end} s. Your notes, in order:`;
+        for (const n of r.notes) {
+          const cls = n.verdict === "in tune" ? "ok" : n.verdict === "wrong note" ? "wrong" : "off";
+          add($("r-chips"), "span", n.sung, `chip ${cls}`).title = `${n.start}–${n.end} s · ${n.verdict}`
+            + (n.verdict === "in tune" ? "" : ` · should be ${n.target} (${offBy(n.error_cents)})`);
+        }
+        const fix = r.notes.filter(n => n.verdict !== "in tune"), body = $("r-fix").querySelector("tbody");
+        $("r-fix-title").textContent = fix.length ? `${fix.length} of ${r.notes.length} notes to correct`
+                                                  : `All ${r.notes.length} notes in tune. Well done!`;
+        for (const [k, n] of fix.entries()) {
+          const tr = document.createElement("tr");
+          add(tr, "td", k + 1);
+          add(tr, "td", `${n.start.toFixed(1)}–${n.end.toFixed(1)} s`);
+          add(tr, "td", n.sung); add(tr, "td", n.target);
+          add(tr, "td", offBy(n.error_cents)); add(tr, "td", fixText(n));
+          body.appendChild(tr);
+        }
+        $("r-fix").hidden = !fix.length;
+        $("rating-body").hidden = false;
+      }
+
+      // --- Spectrograms with the note feedback drawn on top ---------------------------------
+      // inferno colormap: black (silence) -> purple -> orange -> pale yellow (loudest)
+      const INFERNO = [[0,0,4],[40,11,84],[101,21,110],[159,42,99],[212,72,66],[245,125,21],[250,193,39],[252,255,164]];
+      const LUT = Array.from({length: 256}, (_, v) => {
+        const x = v / 255 * (INFERNO.length - 1), i = Math.min(Math.floor(x), INFERNO.length - 2), f = x - i;
+        return INFERNO[i].map((c, k) => c + (INFERNO[i + 1][k] - c) * f);
+      });
+      const VERDICT_COLOR = {"in tune": "#2ee78d", "sharp": "#f9c433", "flat": "#f9c433", "wrong note": "#ff456d"};
+      const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+      const noteName = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);  // 60 -> C4
+
+      function spectrogramImage(spec) {
+        // grayscale bytes (row 0 = lowest pitch) -> an offscreen canvas in colour, high pitch on top
+        const bytes = Uint8Array.from(atob(spec.data), c => c.charCodeAt(0)), {width: w, height: h} = spec;
+        const off = document.createElement("canvas"); off.width = w; off.height = h;
+        const ctx = off.getContext("2d"), img = ctx.createImageData(w, h);
+        for (let k = 0; k < h; k++) for (let t = 0; t < w; t++) {
+          const c = LUT[bytes[k * w + t]], p = ((h - 1 - k) * w + t) * 4;
+          img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; img.data[p + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+        return off;
+      }
+
+      // marks: [{start, end, midi, color, num?, target?, targetName?}] in seconds and MIDI semitones
+      function drawSpectrogram(canvas, spec, image, marks) {
+        const dpr = window.devicePixelRatio || 1, Wc = canvas.clientWidth, Hc = canvas.clientHeight;
+        canvas.width = Wc * dpr; canvas.height = Hc * dpr;
+        const c = canvas.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const L = 40, R = 30, T = 10, B = 22, W = Wc - L - R, H = Hc - T - B;
+        const bps = spec.bins_per_semitone, top = spec.midi_lo + spec.height / bps, dur = spec.width / spec.fps;
+        // pitch range: the marked notes and their targets, plus some room around them
+        const pitches = marks.flatMap(m => m.target == null ? [m.midi] : [m.midi, m.target]);
+        let lo = Math.floor(Math.min(...pitches)) - 5, hi = Math.ceil(Math.max(...pitches)) + 5;
+        if (!pitches.length) { lo = 48; hi = 76; }
+        if (hi - lo < 14) { const mid = (lo + hi) / 2; lo = mid - 7; hi = mid + 7; }
+        lo = Math.max(lo, spec.midi_lo); hi = Math.min(hi, top);
+        const X = t => L + (t - spec.start) / dur * W, Y = m => T + (hi - m) / (hi - lo) * H;
+        const line = (x1, y1, x2, y2) => { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
+
+        c.clearRect(0, 0, Wc, Hc);
+        c.fillStyle = "#fff"; c.fillRect(0, 0, Wc, Hc);
+        // the image rows for pitches lo..hi (row centres are at midi_lo + k / bps)
+        c.imageSmoothingEnabled = true;
+        c.drawImage(image, 0, (top - hi) * bps, spec.width, (hi - lo) * bps, L, T, W, H);
+
+        // note axis: a faint line per semitone, stronger at each C; names of natural notes
+        c.font = "11px -apple-system, 'Helvetica Neue', Arial, sans-serif";
+        c.textAlign = "right"; c.textBaseline = "middle";
+        let lastLabelY = Infinity;  // labels go bottom-up; skip one that would overlap the previous
+        for (let m = Math.ceil(lo); m <= Math.floor(hi); m++) {
+          const isC = ((m % 12) + 12) % 12 === 0, natural = !noteName(m).includes("#");
+          c.strokeStyle = isC ? "rgba(255,255,255,.28)" : "rgba(255,255,255,.07)"; c.lineWidth = 1;
+          line(L, Y(m), L + W, Y(m));
+          if ((hi - lo > 30 ? isC : natural) && lastLabelY - Y(m) >= 12) {
+            c.fillStyle = isC ? "#1d1c1c" : "#6b6969"; c.fillText(noteName(m), L - 6, Y(m)); lastLabelY = Y(m);
+          }
+        }
+        // time axis (seconds in the recording / in the song)
+        const step = dur > 40 ? 10 : dur > 16 ? 5 : dur > 6 ? 2 : 1;
+        c.textAlign = "center"; c.textBaseline = "top"; c.fillStyle = "#6b6969";
+        for (let t = Math.ceil(spec.start / step) * step; t <= spec.start + dur; t += step) c.fillText(`${t}s`, X(t), T + H + 5);
+
+        // the notes
+        c.save(); c.beginPath(); c.rect(L, T, W, H); c.clip();
+        for (const mk of marks) {
+          const x1 = X(mk.start), x2 = X(mk.end), y = Y(mk.midi);
+          c.setLineDash([]); c.lineCap = "round";
+          c.strokeStyle = "rgba(0,0,0,.6)"; c.lineWidth = 6; line(x1, y, x2, y);   // dark halo: readable on bright areas
+          c.strokeStyle = mk.color; c.lineWidth = 3.5; line(x1, y, x2, y);
+          if (mk.target != null) {
+            // where the note should be (dashed) and an arrow from the sung pitch to it
+            const yt = Y(mk.target), xm = (x1 + x2) / 2, dir = Math.sign(yt - y);
+            c.setLineDash([5, 4]); c.strokeStyle = "#fff"; c.lineWidth = 2; line(x1, yt, x2, yt);
+            c.setLineDash([]); c.strokeStyle = mk.color; c.lineWidth = 2;
+            c.fillStyle = mk.color; c.beginPath();
+            if (Math.abs(yt - y) > 12) {          // room for an arrow from the sung note to the target
+              line(xm, y + dir * 4, xm, yt - dir * 2);
+              c.moveTo(xm, yt - dir * 1); c.lineTo(xm - 5, yt - dir * 9); c.lineTo(xm + 5, yt - dir * 9);
+            } else {                              // a small correction: just an arrowhead pointing the way
+              const ya = y + dir * 4;
+              c.moveTo(xm, ya + dir * 7); c.lineTo(xm - 5, ya); c.lineTo(xm + 5, ya);
+            }
+            c.fill();
+            c.font = "600 11px -apple-system, 'Helvetica Neue', Arial, sans-serif";
+            c.textAlign = "left"; c.textBaseline = "middle"; c.fillStyle = "#fff";
+            c.fillText(mk.targetName, x2 + 4, yt);
+          }
+          if (mk.num != null) {
+            // numbered badge above the note, same number as in the table
+            const bx = x1, by = Math.min(y, mk.target != null ? Y(mk.target) : y) - 13;
+            c.fillStyle = "#fff"; c.beginPath(); c.arc(bx, by, 8, 0, 2 * Math.PI); c.fill();
+            c.fillStyle = "#1d1c1c"; c.font = "700 11px -apple-system, 'Helvetica Neue', Arial, sans-serif";
+            c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(mk.num, bx, by + .5);
+          }
+        }
+        c.restore();
+      }
+
+      let specState = null;
+      function showSpectrograms(r, specs, songLabel) {
+        if (!r || !specs) return;
+        const fixNum = new Map(r.notes.filter(n => n.verdict !== "in tune").map((n, k) => [n, k + 1]));
+        // your recording: what you sang, and for each note to fix where it should be
+        const humMarks = r.notes.map(n => ({start: n.start, end: n.end, midi: n.sung_midi,
+          color: VERDICT_COLOR[n.verdict], num: fixNum.get(n),
+          ...(fixNum.has(n) ? {target: n.target_midi, targetName: n.target} : {})}));
+        // the song: the notes your notes were matched with, in the song's own key
+        const songMarks = r.notes.map(n => ({start: n.song_start, end: n.song_end, midi: n.song_midi,
+          color: VERDICT_COLOR[n.verdict], num: fixNum.get(n)}));
+        $("spec-song-title").textContent = `${songLabel}: ${specs.song.vocals ? "vocals" : "full mix"}, `
+          + `${r.song_start}–${r.song_end} s (the passage your recording matched)`;
+        specState = [[$("spec-hum"), specs.hum, spectrogramImage(specs.hum), humMarks],
+                     [$("spec-song"), specs.song, spectrogramImage(specs.song), songMarks]];
+        $("specs").hidden = false;
+        specState.forEach(args => drawSpectrogram(...args));
+      }
+      let resizeTimer;
+      window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => specState && specState.forEach(args => drawSpectrogram(...args)), 150);
+      });
+
       (async () => {
         for (let i = 0; i < songs.length; i++) {
           const row = document.getElementById(`mh-${i}`);
@@ -145,6 +356,10 @@
           try {
             const res = await fetch(`/compare/${job}/${i}`), r = await res.json();
             if (r.error) throw new Error(r.error);
+            if (i === 0) {
+              showRating(r.rating);
+              showSpectrograms(r.rating, r.spectrograms, `${songs[0].title} · ${songs[0].artist}`);
+            }
             const link = `<a href="https://www.youtube.com/watch?v=${r.video_id}" target="_blank" rel="noopener">analyzed audio</a>`;
             row.innerHTML = `Melody <b>${fmt(r.melody)}</b> · harmony <b>${fmt(r.harmony)}</b> · ${link}`
               + (r.errors.length ? ` · <span class="warn"></span>` : "");
@@ -152,6 +367,7 @@
             if (r.melody != null || r.harmony != null) plot(i, r);
           } catch (e) {
             row.textContent = `Melody / harmony: not available (${e.message})`;
+            if (i === 0) ratingStatus.textContent = `Not available (${e.message})`;
           }
         }
         status.textContent = "";

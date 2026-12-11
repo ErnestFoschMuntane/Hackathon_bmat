@@ -64,6 +64,8 @@ def compare_song(request, job: str, index: int):
         raise Http404("Unknown song")
     song = data["songs"][index]
     try:
-        return JsonResponse(compare.compare(data["query"], song["title"], song["artist"]))
+        # song 0 is the most similar: the page draws the note feedback on its spectrograms
+        return JsonResponse(compare.compare(data["query"], song["title"], song["artist"],
+                                            with_spectrograms=index == 0))
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=502)
