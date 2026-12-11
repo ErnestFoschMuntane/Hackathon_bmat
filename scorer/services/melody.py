@@ -10,6 +10,7 @@ well the hum follows the song's relative pitch movements.
 Comparing note intervals was tried first, but note segmentation of real singing
 (glides, vibrato, split notes) was too unstable for it.
 """
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,7 +38,9 @@ def isolate_vocals(audio: Path, out: Path, max_duration: float | None = None) ->
     wav = torch.from_numpy(y).float()
     ref = wav.mean(0)
     wav = (wav - ref.mean()) / ref.std()
-    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    # MPS (Apple GPU) aborts the whole process on some macOS/torch combinations
+    # (MPSNDArray arrayViewWithShape on macOS 14), so it is opt-in: HUM_DEVICE=mps
+    device = os.environ.get("HUM_DEVICE", "cpu")
     with torch.no_grad():
         sources = apply_model(model, wav[None], device=device, split=True, overlap=0.1)[0]
     vocals = sources[model.sources.index("vocals")].mean(0).numpy()

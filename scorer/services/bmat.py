@@ -22,11 +22,20 @@ def _call(method: str, path: str, retries: int = 5, **kw) -> requests.Response:
         return r
 
 
-def match(audio: Path, preset: str = "hendu", start: float = 0) -> dict:
+def match(audio: Path, preset: str = "hendu", start: float = 0, other_matches: bool = False) -> dict:
     """Identify the music in 60 s of `audio` starting at `start`."""
     # bytes, not a file handle: a retry would re-send an exhausted handle as an empty file
     return _call("POST", "/v1/match", files={"file": (audio.name, audio.read_bytes())},
-                 data={"preset": preset, "start": start, "other_matches": "false"}).json()
+                 data={"preset": preset, "start": start,
+                       "other_matches": str(other_matches).lower()}).json()
+
+
+def match_youtube(video_id: str, preset: str = "hendu", start: float = 0,
+                  other_matches: bool = False) -> dict:
+    """Identify the music in 60 s of a YouTube video (BMAT downloads it, ~20-30 s)."""
+    return _call("POST", "/v1/match",
+                 data={"youtube_id": video_id, "preset": preset, "start": start,
+                       "other_matches": str(other_matches).lower()}).json()
 
 
 def embeddings(audio: Path, preset: str = "hendu", start: float = 0) -> dict:

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hum Scorer</title>
+<title>Hum Finder</title>
 <style>
   :root { --ink: #1d1c1c; --muted: #6b6969; --surface: #f5f4f4; --card: #fff; --blue: #395fff; --violet: #9d3abb;
           --pink: #ff456d; --green: #1fae6a; --line: #e2e0e0; }
@@ -17,77 +17,152 @@
   label { display: block; font-weight: 600; font-size: 14px; margin: 0 0 6px; }
   input[type=text] { width: 100%; padding: 10px 12px; font: inherit; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; }
   input[type=text]:focus { outline: 2px solid var(--blue); border-color: transparent; }
+  .video { position: relative; padding-top: 56.25%; border-radius: 12px; overflow: hidden; margin-top: 12px; }
+  .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  input[type=file] { display: block; width: 100%; padding: 10px 12px; font: inherit; border: 1px dashed var(--line); border-radius: 10px; margin-bottom: 16px; }
   .errorlist { color: var(--pink); list-style: none; padding: 0; margin: -10px 0 14px; font-size: 14px; }
   button { background: var(--ink); color: #fff; border: 0; border-radius: 999px; padding: 10px 22px; font: inherit; font-weight: 600; cursor: pointer; }
   button[disabled] { opacity: .6; cursor: wait; }
   .wait { display: none; color: var(--muted); margin-left: 12px; font-size: 14px; }
   form.busy .wait { display: inline; }
   .error { background: #ffe9ee; }
-  .score { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
-  .big { font-size: 64px; font-weight: 700; line-height: 1; background: linear-gradient(90deg, var(--blue), var(--violet));
+  h2 { font-size: 18px; margin: 0 0 4px; }
+  ol { list-style: none; margin: 16px 0 0; padding: 0; }
+  li { display: grid; grid-template-columns: 32px 1fr auto; gap: 4px 14px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+  li:first-child { border-top: 0; }
+  .rank { font-size: 20px; font-weight: 700; color: var(--muted); }
+  .title { font-weight: 600; overflow-wrap: anywhere; }
+  .pct { font-size: 24px; font-weight: 700; text-align: right; background: linear-gradient(90deg, var(--blue), var(--violet));
          -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .verdict { font-size: 20px; font-weight: 600; }
-  table { width: 100%; border-collapse: collapse; font-size: 15px; }
-  td { padding: 8px 0; border-top: 1px solid var(--line); vertical-align: top; }
-  tr:first-child td { border-top: 0; }
-  td:first-child { color: var(--muted); width: 210px; padding-right: 12px; }
-  h2 { font-size: 18px; margin: 0 0 12px; }
-  .video { position: relative; padding-top: 56.25%; border-radius: 12px; overflow: hidden; margin-top: 12px; }
-  .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-  .ok { color: var(--green); font-weight: 600; } .no { color: var(--muted); }
+  .bar { grid-column: 2 / 4; height: 6px; background: var(--surface); border-radius: 3px; overflow: hidden; }
+  .bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--blue), var(--violet)); }
+  .meta { grid-column: 2 / 4; }
   .small { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  @media (max-width: 560px) { td:first-child { width: 120px; } .big { font-size: 48px; } }
+  a { color: var(--blue); }
+  .map-wrap { max-width: 520px; margin: 12px auto 0; }
+  #map { width: 100%; height: auto; display: block; font-family: inherit; }
+  #map .grid { stroke: var(--line); stroke-width: 1; }
+  #map .ring { fill: none; stroke: var(--violet); stroke-opacity: .25; stroke-dasharray: 4 4; }
+  #map .tick { fill: var(--muted); font-size: 11px; }
+  #map .axis { fill: var(--ink); font-size: 13px; font-weight: 600; }
+  #map .link { stroke: var(--violet); stroke-opacity: .35; stroke-width: 1.5; }
+  #map .dot circle { fill: var(--blue); stroke: #fff; stroke-width: 2; }
+  #map .dot text { fill: #fff; font-size: 12px; font-weight: 700; pointer-events: none; }
+  #map .dot:hover circle { fill: var(--violet); }
+  #map .you { fill: var(--pink); font-size: 26px; }
+  .mh b { color: var(--ink); }
 </style>
 </head>
 <body>
 <div class="strip"></div>
 <main>
-  <h1>Hum Scorer</h1>
-  <p class="sub">How well did you hum that song? Your melody is compared with the song's vocals, whatever key you hum in.</p>
+  <h1>Hum Finder</h1>
+  <p class="sub">Hum or sing a melody and find the songs it sounds like, using the BMAT Music API.</p>
 
-  <form method="post" class="card" onsubmit="this.classList.add('busy'); this.querySelector('button').disabled = true;">
+  <form method="post" enctype="multipart/form-data" class="card" onsubmit="this.classList.add('busy'); this.querySelector('button').disabled = true;">
     {% csrf_token %}
+    {{ form.non_field_errors }}
+    {{ form.recording.label_tag }}{{ form.recording }}{{ form.recording.errors }}
     {{ form.youtube_url.label_tag }}{{ form.youtube_url }}{{ form.youtube_url.errors }}
-    {{ form.hum_path.label_tag }}{{ form.hum_path }}{{ form.hum_path.errors }}
-    <button type="submit">Score my hum</button>
-    <span class="wait">Downloading, separating vocals and comparing melodies… a new song takes about a minute.</span>
+    <button type="submit">Find the song</button>
+    <span class="wait">Listening… a few seconds for a recording, up to a minute for a YouTube video.</span>
   </form>
 
   {% if error %}<div class="card error"><b>Something went wrong.</b> {{ error }}</div>{% endif %}
 
   {% if result %}
-  {% with m=result.melody b=result.bmat %}
   <div class="card">
-    <div class="score">
-      <div class="big">{{ result.score|floatformat:0 }}</div>
-      <div>
-        <div class="verdict">{% if result.score >= 80 %}Spot on!{% elif result.score >= 60 %}Pretty good{% elif result.score >= 35 %}Recognizable, just about{% else %}That doesn't sound like this song{% endif %}</div>
-        <div class="small">out of 100 · melody {{ m.score|floatformat:0 }}{% if result.bmat_score is not None %} · BMAT {{ result.bmat_score|floatformat:0 }}{% endif %}</div>
-      </div>
-    </div>
-  </div>
+    <h2>{% if result.songs %}The {{ result.songs|length }} most similar songs{% else %}No similar songs found{% endif %}</h2>
+    <div class="small">{% if result.source == "youtube" %}YouTube video {{ result.video_id }}{% else %}{{ result.filename }}{% endif %} · {{ result.hum_seconds|floatformat:0 }} s{% if result.looped %} (repeated to 60 s for the matcher){% endif %} · BMAT preset {{ result.preset }}</div>
+    {% if result.source == "youtube" %}<div class="video"><iframe src="https://www.youtube.com/embed/{{ result.video_id }}" allowfullscreen></iframe></div>{% endif %}
+    {% if result.songs %}
+    <ol>
+      {% for s in result.songs %}
+      <li>
+        <div class="rank">{{ forloop.counter }}</div>
+        <div><div class="title">{{ s.title }}</div><div class="small">{{ s.artist }}</div></div>
+        <div class="pct">{{ s.similarity|floatformat:0 }}%</div>
+        <div class="bar"><span style="width: {{ s.similarity|floatformat:0 }}%"></span></div>
+        <div class="meta small">
+          Song: {{ s.song.title }} · {{ s.song.artist }}{% if s.song.iswc %} · ISWC {{ s.song.iswc }}{% endif %}
+          · BMAT confidence {{ s.confidence|floatformat:0 }}
+          · <a href="https://www.youtube.com/results?search_query={{ s.title|urlencode }}+{{ s.artist|urlencode }}" target="_blank" rel="noopener">listen on YouTube</a>
+        </div>
+        <div class="meta small mh" id="mh-{{ forloop.counter0 }}">{% if result.job %}Melody / harmony: waiting…{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ol>
+    <p class="small">Similarity is BMAT's match confidence scaled so that a clear match ({{ result.preset }}) is 100%. BMAT recognizes one song per passage, so the list is usually versions and covers of the song your melody matched.</p>
+    {% if result.job %}</div>
 
   <div class="card">
-    <h2>Melody</h2>
-    <table>
-      <tr><td>Passage you hummed</td><td>{{ m.song_start|floatformat:0 }} s – {{ m.song_end|floatformat:0 }} s of the song</td></tr>
-      <tr><td>Your key vs the song's</td><td>{% if m.transposition == 0 %}same key{% else %}{{ m.transposition|floatformat:"-1" }} semitones apart (that's fine){% endif %}</td></tr>
-      <tr><td>Average pitch error</td><td>{{ m.cost|floatformat:2 }} semitones <span class="small">(a random hum: {{ m.null_cost|floatformat:2 }})</span></td></tr>
-      <tr><td>Humming analyzed</td><td>{{ m.hum_seconds|floatformat:0 }} s</td></tr>
-    </table>
-    <div class="video"><iframe src="https://www.youtube.com/embed/{{ result.video_id }}?start={{ m.song_start|floatformat:0 }}" allowfullscreen></iframe></div>
-  </div>
+    <h2>Similarity map</h2>
+    <div class="small">Your song is the star. Each found song sits at its melody (x) and harmony (y) similarity: the closer to the star, the more similar. <span id="map-status"></span></div>
+    <div class="map-wrap"><svg id="map" viewBox="0 0 440 440" role="img" aria-label="Melody and harmony similarity map"></svg></div>
+    <p class="small">Each song's audio is found on YouTube (first search result) and analyzed here, about a minute per new song: vocals are separated to compare melodies (key and tempo don't matter), and chroma is compared for harmony. A hum has no chords, so its harmony similarity stays moderate even for the right song.</p>
+    {{ result.songs|json_script:"songs-data" }}
+    <script>
+    (() => {
+      const job = "{{ result.job }}", songs = JSON.parse(document.getElementById("songs-data").textContent);
+      const svg = document.getElementById("map"), status = document.getElementById("map-status");
+      const NS = "http://www.w3.org/2000/svg", P = 50, S = 360;  // padding, plot size
+      const X = v => P + v / 100 * S, Y = v => P + S - v / 100 * S;
+      const el = (tag, attrs, text, parent = svg) => { const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; parent.appendChild(e); return e; };
 
-  <div class="card">
-    <h2>BMAT Music API</h2>
-    <table>
-      <tr><td>The song</td><td>{% if b.song_work %}<b>{{ b.song_work.title }}</b> · {{ b.song_work.artist }}<br><span class="small">ISWC {{ b.song_work.iswc|default:"–" }} · {{ b.song_work.writers|join:", " }}</span>{% else %}<span class="no">not identified</span>{% endif %}</td></tr>
-      <tr><td>Your hum recognized as</td><td>{% if b.hum_work %}<b>{{ b.hum_work.title }}</b> · {{ b.hum_work.artist }} {% if b.recognized %}<span class="ok">✓ same song</span>{% endif %}{% else %}<span class="no">nothing (normal for humming)</span>{% endif %}</td></tr>
-      <tr><td>Embedding similarity</td><td>{% if b.embedding_similarity is not None %}{{ b.embedding_similarity|floatformat:3 }}{% else %}<span class="no">unavailable</span>{% endif %}</td></tr>
-      {% if b.errors %}<tr><td>API errors</td><td class="small">{% for e in b.errors %}{{ e }}<br>{% endfor %}</td></tr>{% endif %}
-    </table>
+      // grid, axes and rings of equal distance around "your song" (100, 100)
+      for (let v = 0; v <= 100; v += 25) {
+        el("line", {x1: X(v), y1: Y(0), x2: X(v), y2: Y(100), class: "grid"});
+        el("line", {x1: X(0), y1: Y(v), x2: X(100), y2: Y(v), class: "grid"});
+        el("text", {x: X(v), y: Y(0) + 18, class: "tick", "text-anchor": "middle"}, v);
+        el("text", {x: X(0) - 8, y: Y(v) + 4, class: "tick", "text-anchor": "end"}, v);
+      }
+      for (const r of [25, 50, 75, 100])
+        el("path", {d: `M ${X(100 - r)} ${Y(100)} A ${r / 100 * S} ${r / 100 * S} 0 0 0 ${X(100)} ${Y(100 - r)}`, class: "ring"});
+      el("text", {x: X(50), y: Y(0) + 36, class: "axis", "text-anchor": "middle"}, "Melody similarity →");
+      el("text", {x: 14, y: Y(50), class: "axis", "text-anchor": "middle", transform: `rotate(-90 14 ${Y(50)})`}, "Harmony similarity →");
+      const lines = el("g", {}), dots = el("g", {});
+      const star = el("text", {x: X(100), y: Y(100) + 7, class: "you", "text-anchor": "middle"}, "★");
+      el("title", {}, "Your song", star);
+
+      const fmt = v => v == null ? "–" : Math.round(v);
+      function plot(i, r) {
+        const m = r.melody ?? 0, h = r.harmony ?? 0, s = songs[i];
+        const dist = Math.hypot(100 - m, 100 - h) / Math.SQRT2;  // 0 = identical, 100 = opposite corner
+        el("line", {x1: X(100), y1: Y(100), x2: X(m), y2: Y(h), class: "link"}, null, lines);
+        const g = el("g", {class: "dot"}, null, dots);
+        el("circle", {cx: X(m), cy: Y(h), r: 13}, null, g);
+        el("text", {x: X(m), y: Y(h) + 4.5, "text-anchor": "middle"}, i + 1, g);
+        el("title", {}, `${i + 1}. ${s.title} · ${s.artist}\nmelody ${fmt(r.melody)} · harmony ${fmt(r.harmony)}`
+          + ` · map similarity ${Math.round(100 - dist)}`, g);
+      }
+
+      (async () => {
+        for (let i = 0; i < songs.length; i++) {
+          const row = document.getElementById(`mh-${i}`);
+          status.textContent = `Analyzing song ${i + 1} of ${songs.length}…`;
+          row.textContent = "Melody / harmony: analyzing…";
+          try {
+            const res = await fetch(`/compare/${job}/${i}`), r = await res.json();
+            if (r.error) throw new Error(r.error);
+            const link = `<a href="https://www.youtube.com/watch?v=${r.video_id}" target="_blank" rel="noopener">analyzed audio</a>`;
+            row.innerHTML = `Melody <b>${fmt(r.melody)}</b> · harmony <b>${fmt(r.harmony)}</b> · ${link}`
+              + (r.errors.length ? ` · <span class="warn"></span>` : "");
+            if (r.errors.length) row.querySelector(".warn").textContent = r.errors.join("; ");
+            if (r.melody != null || r.harmony != null) plot(i, r);
+          } catch (e) {
+            row.textContent = `Melody / harmony: not available (${e.message})`;
+          }
+        }
+        status.textContent = "";
+      })();
+    })();
+    </script>
+    {% endif %}
+    {% else %}
+    <p class="small">BMAT didn't recognize the melody. Try humming a longer, more distinctive part (the chorus) for 20–30 seconds.</p>
+    {% endif %}
   </div>
-  {% endwith %}
   {% endif %}
 </main>
 </body>

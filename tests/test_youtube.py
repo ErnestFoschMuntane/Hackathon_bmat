@@ -17,3 +17,14 @@ def test_video_id(url):
 def test_video_id_rejects_other_urls():
     with pytest.raises(ValueError):
         video_id("https://example.com/song.mp3")
+
+
+@pytest.mark.parametrize("title, core", [
+    ("Yesterday (Remastered 2015)", "yesterday"),
+    ("YESTERDAY", "yesterday"),
+    ("Después de la Playa - Live", "despues de la playa"),
+    ("(Intro)", "intro"),
+])
+def test_song_title_core(title, core):
+    from scorer.services.youtube import song_title_core
+    assert song_title_core(title) == core
